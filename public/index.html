@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AkademikKu Dashboard</title>
+<style>
+  :root { color-scheme: light; --biru:#1f2a56; --oranye:#e8590c; --garis:#e3e5ee; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Trebuchet MS", sans-serif; background:#eef0f7; color:#1d2033; display:grid; grid-template-columns:230px minmax(0,1fr); grid-template-rows:1fr auto; min-height:100vh; }
+  header { grid-row:1 / 3; background:var(--biru); color:#fff; padding:26px 18px; }
+  h1 { margin:0 0 20px; font-size:1.7rem; }
+  nav button { display:block; width:100%; text-align:left; margin-bottom:6px; background:transparent; color:#fff; border:0; }
+  nav button.aktif { background:var(--oranye); }
+  #status { display:block; margin-top:24px; font-size:.8rem; color:#c5cbe8; }
+  main { padding:26px; }
+  .kartu { display:flex; flex-wrap:wrap; background:#fff; border-radius:16px; padding:8px; }
+  .kartu div { flex:1 1 140px; text-align:center; padding:8px; border-right:1px solid var(--garis); color:#6b6f85; display:flex; flex-direction:column-reverse; }
+  .kartu div:last-child { border:0; }
+  .kartu b { font-size:2.2rem; color:var(--oranye); }
+  .judul { display:flex; justify-content:flex-end; margin:18px 0 8px; }
+  h2 { margin:0 0 10px; font-size:1.25rem; color:var(--biru); }
+  button, input, select { font:inherit; padding:8px 14px; border-radius:20px; border:1px solid var(--garis); }
+  button { cursor:pointer; background:#fff; }
+  .tambah { background:var(--oranye); color:#fff; border:0; }
+  .put, .del { background:transparent; border:1px solid var(--biru); color:var(--biru); margin-right:6px; padding:4px 12px; }
+  .del { border-color:#b3261e; color:#b3261e; }
+  form * { margin:0 4px 8px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:separate; border-spacing:0 7px; }
+  th { text-align:left; padding:4px 14px; color:#6b6f85; font-weight:normal; }
+  td { background:#fff; padding:11px 14px; }
+  td:first-child { border-radius:12px 0 0 12px; }
+  td:last-child { border-radius:0 12px 12px 0; }
+  footer { grid-column:2; margin:0 26px 20px; font-size:.8rem; color:#6b6f85; }
+  @media (max-width:700px) { body { display:block; } }
+  /* menu di atas */
+  body { display:block; }
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:12px 24px; padding:14px 26px; }
+  h1 { margin:0; }
+  nav { display:flex; flex-wrap:wrap; gap:6px; }
+  nav button { width:auto; margin:0; }
+  #status { margin:0 0 0 auto; }
+  main, footer { max-width:1100px; margin-left:auto; margin-right:auto; }
+  footer { padding:0 26px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AkademikKu</h1>
+    <nav>
+      <button class="aktif" data-menu="mahasiswa">Data Mahasiswa</button>
+      <button data-menu="krs">KRS</button>
+      <button data-menu="statistik/prodi">Statistik Prodi</button>
+    </nav>
+  <span id="status">Mengecek API...</span>
+</header>
+
+<main>
+  <div class="kartu">
+    <div>Total Mahasiswa<b id="jMhs">-</b></div>
+    <div>Program Studi<b id="jProdi">-</b></div>
+    <div>Mata Kuliah<b id="jMk">-</b></div>
+    <div>Data KRS Aktif<b id="jKrs">-</b></div>
+  </div>
+
+  <div class="judul">
+    <button class="tambah" id="buka">+ Tambah Mahasiswa (POST)</button>
+  </div>
+
+  <form id="form" hidden>
+    <input name="nim" placeholder="NIM" required>
+    <input name="nama" placeholder="Nama" required>
+    <select name="kode_prodi"><option>IF</option><option>SI</option><option>TE</option><option>MI</option></select>
+    <input name="angkatan" type="number" placeholder="Angkatan" required>
+    <input name="ipk" type="number" step="0.01" min="0" max="4" placeholder="IPK" required>
+    <button class="tambah">Simpan</button>
+  </form>
+
+  <h2 id="judul"></h2>
+  <div class="scroll"><table><thead id="kepala"></thead><tbody id="isi"></tbody></table></div>
+</main>
+<footer id="log">Memuat...</footer>
+
+<script>
+  const $ = id => document.getElementById(id);
+  let menu = 'mahasiswa';
+
+  const kolom = {
+    'mahasiswa': ['Daftar Mahasiswa (hasil JOIN)', { nim:'NIM', nama:'Nama Mahasiswa', nama_prodi:'Program Studi', angkatan:'Angkatan', ipk:'IPK' }],
+    'krs': ['Data KRS (view)', { nim:'NIM', nama:'Nama', nama_prodi:'Program Studi', nama_mk:'Mata Kuliah', sks:'SKS', nilai:'Nilai' }],
+    'statistik/prodi': ['Statistik per Program Studi', { nama_prodi:'Program Studi', jumlah_mahasiswa:'Jumlah', rata_rata_ipk:'Rata-rata IPK', ipk_tertinggi:'IPK Tertinggi' }]
+  };
+
+  async function ambil(url, opsi) {
+    const res = await fetch(url, opsi);
+    const data = await res.json().catch(() => ({}));
+    $('log').textContent = (opsi?.method || 'GET') + ' ' + url + ' → ' + res.status + ' ' + res.statusText;
+    if (!res.ok) throw new Error(data.error || 'status ' + res.status);
+    return data;
+  }
+
+  function sel(baris, teks, tag = 'td') {
+    const el = document.createElement(tag);
+    el.textContent = teks ?? '-';
+    baris.appendChild(el);
+    return el;
+  }
+
+  function tombol(wadah, teks, kelas, aksi) {
+    const b = sel(wadah, teks, 'button');
+    b.className = kelas;
+    b.onclick = aksi;
+  }
+
+  async function tampil() {
+    const dipilih = menu;
+    const [judul, daftar] = kolom[dipilih];
+    $('judul').textContent = judul;
+    $('kepala').replaceChildren();
+    $('isi').replaceChildren();
+    try {
+      const data = await ambil('/api/' + dipilih);
+      if (dipilih !== menu) return;
+      $('kepala').replaceChildren();
+      $('isi').replaceChildren();
+      const atas = $('kepala').insertRow();
+      Object.values(daftar).forEach(n => sel(atas, n, 'th'));
+      if (dipilih === 'mahasiswa') sel(atas, 'Aksi CRUD', 'th');
+      data.forEach(d => {
+        const baris = $('isi').insertRow();
+        Object.keys(daftar).forEach(k => sel(baris, d[k]));
+        if (dipilih === 'mahasiswa') {
+          const aksi = baris.insertCell();
+          tombol(aksi, 'PUT IPK', 'put', () => {
+            const ipk = prompt('IPK baru untuk ' + d.nama, d.ipk);
+            if (ipk) ubah('/api/mahasiswa/' + d.nim, 'PUT', { ipk: Number(ipk) });
+          });
+          tombol(aksi, 'DELETE', 'del', () => {
+            if (confirm('Hapus ' + d.nama + '?')) ubah('/api/mahasiswa/' + d.nim, 'DELETE');
+          });
+        }
+      });
+    } catch (e) {
+      $('judul').textContent = 'Gagal memuat: ' + e.message;
+    }
+  }
+
+  async function ubah(url, method, body) {
+    try {
+      await ambil(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+      tampil();
+      hitung();
+      return true;
+    } catch (e) { alert(e.message); }
+  }
+
+  // angka di 4 kartu atas
+  function hitung() {
+    const isiKartu = (id, url, cara) => fetch(url)
+      .then(r => { if (!r.ok) throw 0; return r.json(); })
+      .then(d => $(id).textContent = cara(d))
+      .catch(() => $(id).textContent = '-');
+    isiKartu('jMhs', '/api/mahasiswa', d => d.length);
+    isiKartu('jProdi', '/api/sdk/prodi', d => d.length);
+    isiKartu('jMk', '/api/jumlah-mk', d => d.jumlah);
+    isiKartu('jKrs', '/api/krs', d => d.length);
+  }
+
+  document.querySelectorAll('[data-menu]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('[data-menu]').forEach(x => x.classList.remove('aktif'));
+    b.classList.add('aktif');
+    menu = b.dataset.menu;
+    tampil();
+  });
+  $('buka').onclick = () => $('form').hidden = !$('form').hidden;
+  $('form').onsubmit = async e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData($('form')));
+    d.angkatan = Number(d.angkatan);
+    d.ipk = Number(d.ipk);
+    if (await ubah('/api/mahasiswa', 'POST', d)) $('form').reset();
+  };
+
+  fetch('/api/test')
+    .then(r => $('status').textContent = r.ok ? '● API Connected (/api/test: 200 OK)' : '● API gagal (' + r.status + ')')
+    .catch(() => $('status').textContent = '● Server mati');
+  hitung();
+  tampil();
+</script>
+</body>
+</html>
